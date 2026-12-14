@@ -37,7 +37,7 @@ class CheckoutDetailsTest extends TestCase
 
     private function person(array $overrides = []): array
     {
-        return ['name' => 'Budi Santoso', 'id_type' => 'ktp', 'id_number' => '3201234567890001', 'email' => 'budi@contoh.com', 'phone' => '0812 3456 7890', ...$overrides];
+        return ['name' => 'Budi Santoso', 'email' => 'budi@contoh.com', 'phone' => '0812 3456 7890', ...$overrides];
     }
 
     public function test_page_shows_one_holder_form_per_seat_and_prefills_buyer(): void
@@ -64,36 +64,58 @@ class CheckoutDetailsTest extends TestCase
             'buyer' => $this->person(),
             'attendees' => [
                 $this->person(['gender' => 'L']),
-                $this->person(['name' => 'Siti', 'id_type' => 'sim', 'id_number' => '123456789012', 'gender' => 'P']),
-                $this->person(['name' => 'Ani', 'id_type' => 'paspor', 'id_number' => 'C1234567', 'gender' => 'P']),
+                $this->person(['name' => 'Siti', 'gender' => 'P']),
+                $this->person(['name' => 'Ani', 'gender' => 'P']),
             ],
         ])->assertSessionHasNoErrors()->assertRedirect(route('checkout.payment', $order));
 
         $order->refresh();
         $this->assertSame('Budi Santoso', $order->buyer_name);
-        $this->assertSame('+6281234567890', $order->buyer_phone);
+        // Email and WhatsApp come from the account, not from the submitted form.
+        $this->assertSame($this->buyer->email, $order->buyer_email);
+        $this->assertSame('+6281200000000', $order->buyer_phone);
+        $this->assertNull($order->buyer_id_number);
 
         app(OrderService::class)->transition($order, OrderStatus::Paid);
         $holders = $order->tickets()->orderBy('id')->get();
         $this->assertSame(['Budi Santoso', 'Siti', 'Ani'], $holders->pluck('holder_name')->all());
         $this->assertSame(['L', 'P', 'P'], $holders->pluck('holder_gender')->all());
         $this->assertSame([$this->regular->id, $this->bundle->id, $this->bundle->id], $holders->pluck('ticket_type_id')->all());
-        $this->assertSame('••••4567', $holders[2]->maskedIdNumber());
+        $this->assertSame('+6281234567890', $holders[2]->holder_phone);
     }
 
-    public function test_identity_numbers_are_validated_per_type_and_holder_count_must_match(): void
+    public function test_holders_are_validated_and_holder_count_must_match(): void
     {
         $order = $this->order();
 
         $this->actingAs($this->buyer)->post(route('checkout.details.store', $order), [
-            'buyer' => $this->person(['id_number' => '123']),
+            'buyer' => $this->person(['name' => '']),
             'attendees' => [$this->person(['gender' => 'L'])],
-        ])->assertSessionHasErrors(['buyer.id_number', 'attendees']);
+        ])->assertSessionHasErrors(['buyer.name', 'attendees']);
 
         $this->post(route('checkout.details.store', $order), [
-            'buyer' => $this->person(['phone' => '021555']),
-            'attendees' => array_fill(0, 3, $this->person(['gender' => 'X'])),
-        ])->assertSessionHasErrors(['buyer.phone', 'attendees.0.gender']);
+            'buyer' => $this->person(),
+            'attendees' => array_fill(0, 3, $this->person(['gender' => 'X', 'phone' => '021555'])),
+        ])->assertSessionHasErrors(['attendees.0.gender', 'attendees.0.phone']);
+    }
+
+    public function test_buyer_without_phone_on_account_fills_it_once_and_it_is_saved_to_the_account(): void
+    {
+        $this->buyer->update(['phone' => null]);
+        $order = $this->order();
+
+        $this->actingAs($this->buyer)->post(route('checkout.details.store', $order), [
+            'buyer' => $this->person(['phone' => '']),
+            'attendees' => array_fill(0, 3, $this->person(['gender' => 'L'])),
+        ])->assertSessionHasErrors(['buyer.phone']);
+
+        $this->post(route('checkout.details.store', $order), [
+            'buyer' => $this->person(['phone' => '0812 9999 8888']),
+            'attendees' => array_fill(0, 3, $this->person(['gender' => 'L'])),
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('+6281299998888', $this->buyer->fresh()->phone);
+        $this->assertSame('+6281299998888', $order->fresh()->buyer_phone);
     }
 
     public function test_expired_reservation_is_released_and_sent_back_to_step_one(): void

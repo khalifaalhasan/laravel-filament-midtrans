@@ -58,7 +58,7 @@ class CheckoutTest extends TestCase
 
     private function detailsPayload(int $seats): array
     {
-        $person = ['name' => 'Budi Santoso', 'id_type' => 'ktp', 'id_number' => '3201234567890001', 'email' => 'budi@contoh.com', 'phone' => '081234567890'];
+        $person = ['name' => 'Budi Santoso', 'email' => 'budi@contoh.com', 'phone' => '081234567890'];
 
         return ['buyer' => $person, 'attendees' => array_fill(0, $seats, $person + ['gender' => 'L'])];
     }
