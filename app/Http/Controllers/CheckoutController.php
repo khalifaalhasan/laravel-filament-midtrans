@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Enums\EventStatus;
-use App\Enums\IdentityType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Models\Event;
@@ -72,24 +71,30 @@ class CheckoutController extends Controller
         $order->load('items.ticketType');
         $seatCount = count($order->seats());
 
+        // Buyer email and WhatsApp come from the account; phone is asked only when the account has none yet.
+        $user = $request->user();
+        $needsPhone = blank($user->phone);
+
         $data = $request->validate([
-            ...$this->personRules('buyer', $request->input('buyer.id_type')),
+            'buyer.name' => ['required', 'string', 'max:255'],
+            ...($needsPhone ? ['buyer.phone' => ['required', 'string', new IndonesianPhone]] : []),
             'attendees' => ['required', 'array', 'size:'.$seatCount],
             ...collect(range(0, $seatCount - 1))->flatMap(fn (int $i) => [
-                ...$this->personRules("attendees.{$i}", $request->input("attendees.{$i}.id_type")),
+                ...$this->personRules("attendees.{$i}"),
                 "attendees.{$i}.gender" => ['required', Rule::in(['L', 'P'])],
             ])->all(),
         ], [], $this->attributeNames($seatCount));
 
+        if ($needsPhone) {
+            $user->update(['phone' => IndonesianPhone::normalize($data['buyer']['phone'])]);
+        }
+
         $normalize = fn (array $person) => ['phone' => IndonesianPhone::normalize($person['phone'])] + $person;
-        $buyer = $normalize($data['buyer']);
 
         $order->update([
-            'buyer_name' => $buyer['name'],
-            'buyer_id_type' => $buyer['id_type'],
-            'buyer_id_number' => $buyer['id_number'],
-            'buyer_email' => $buyer['email'],
-            'buyer_phone' => $buyer['phone'],
+            'buyer_name' => $data['buyer']['name'],
+            'buyer_email' => $user->email,
+            'buyer_phone' => $user->phone,
             'attendees' => array_map($normalize, array_values($data['attendees'])),
         ]);
 
@@ -240,14 +245,10 @@ class CheckoutController extends Controller
         return null;
     }
 
-    private function personRules(string $prefix, ?string $idType): array
+    private function personRules(string $prefix): array
     {
-        $type = IdentityType::tryFrom((string) $idType);
-
         return [
             "{$prefix}.name" => ['required', 'string', 'max:255'],
-            "{$prefix}.id_type" => ['required', Rule::enum(IdentityType::class)],
-            "{$prefix}.id_number" => ['required', 'string', 'max:20', ...($type ? [$type->numberRule()] : [])],
             "{$prefix}.email" => ['required', 'email', 'max:255'],
             "{$prefix}.phone" => ['required', 'string', new IndonesianPhone],
         ];
@@ -255,7 +256,7 @@ class CheckoutController extends Controller
 
     private function attributeNames(int $seatCount): array
     {
-        $fields = ['name' => 'nama lengkap', 'id_type' => 'tipe identitas', 'id_number' => 'nomor identitas', 'email' => 'email', 'phone' => 'No. WhatsApp', 'gender' => 'jenis kelamin'];
+        $fields = ['name' => 'nama lengkap', 'email' => 'email', 'phone' => 'No. WhatsApp', 'gender' => 'jenis kelamin'];
         $names = [];
         foreach ($fields as $key => $label) {
             $names["buyer.{$key}"] = $label;

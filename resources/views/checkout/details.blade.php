@@ -1,14 +1,14 @@
 {{-- Checkout step 2: Detail Pesanan. Reference: docs/design/reference/05-checkout-detail-pesanan.png --}}
 @php
     $event = $order->event;
-    $person = fn (?array $p = []) => ($p ?? []) + ['name' => '', 'id_type' => '', 'id_number' => '', 'email' => '', 'phone' => ''];
-    $buyer = $person(old('buyer', [
-        'name' => $order->buyer_name ?? $user->name,
-        'id_type' => $order->buyer_id_type,
-        'id_number' => $order->buyer_id_number,
-        'email' => $order->buyer_email ?? $user->email,
-        'phone' => preg_replace('/^\+62/', '', (string) ($order->buyer_phone ?? $user->phone)),
-    ]));
+    $person = fn (?array $p = []) => ($p ?? []) + ['name' => '', 'email' => '', 'phone' => ''];
+    // Email and WhatsApp always come from the account (set at registration); only the name can be changed here.
+    $needsPhone = blank($user->phone);
+    $buyer = [
+        'name' => old('buyer.name', $order->buyer_name ?? $user->name),
+        'email' => $user->email,
+        'phone' => preg_replace('/^\+62/', '', (string) ($needsPhone ? old('buyer.phone', '') : $user->phone)),
+    ];
     $attendees = collect($seats)->keys()->map(fn ($i) => $person(old("attendees.$i", $order->attendees[$i] ?? [])) + ['gender' => old("attendees.$i.gender", $order->attendees[$i]['gender'] ?? '')])
         ->map(fn ($a) => ['phone' => preg_replace('/^\+62/', '', (string) $a['phone'])] + $a)->all();
 @endphp
@@ -18,7 +18,7 @@
             buyer: @js($buyer),
             attendees: @js($attendees),
             same: @js(array_fill(0, count($seats), false)),
-            sync(i) { if (this.same[i]) { ['name', 'id_type', 'id_number', 'email', 'phone'].forEach(k => this.attendees[i][k] = this.buyer[k]) } },
+            sync(i) { if (this.same[i]) { ['name', 'email', 'phone'].forEach(k => this.attendees[i][k] = this.buyer[k]) } },
         }"
         x-effect="same.forEach((on, i) => on && sync(i))"
         class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_330px]">
@@ -38,12 +38,13 @@
             <x-ui.panel title="Data Pemesan" icon="heroicon-s-user">
                 <div class="space-y-4">
                     <x-ui.input name="buyer[name]" label="Nama Lengkap" required autocomplete="name" placeholder="Masukkan nama lengkap Anda" :value="$buyer['name']" x-model="buyer.name" />
-                    <div class="grid gap-3 sm:grid-cols-[2fr_3fr]">
-                        <x-ui.select name="buyer[id_type]" label="Tipe Identitas" required placeholder="Pilih tipe identitas Anda" :options="App\Enums\IdentityType::options()" :value="$buyer['id_type']" x-model="buyer.id_type" />
-                        <x-ui.input name="buyer[id_number]" label="Nomor Identitas" required placeholder="Masukkan nomor identitas Anda" :value="$buyer['id_number']" x-model="buyer.id_number" />
-                    </div>
-                    <x-ui.input name="buyer[email]" type="email" label="Email" required autocomplete="email" placeholder="Masukkan email Anda" :value="$buyer['email']" x-model="buyer.email" />
-                    <x-ui.phone-input name="buyer[phone]" required placeholder="81234567890" :value="$buyer['phone']" x-model="buyer.phone" />
+                    <x-ui.input name="buyer[email]" type="email" label="Email" readonly :value="$buyer['email']" x-model="buyer.email" />
+                    @if ($needsPhone)
+                        <x-ui.phone-input name="buyer[phone]" required placeholder="81234567890" :value="$buyer['phone']" x-model="buyer.phone" />
+                    @else
+                        <x-ui.phone-input name="buyer[phone]" readonly :value="$buyer['phone']" x-model="buyer.phone" />
+                    @endif
+                    <p class="text-xs text-gray-600">Email dan No. WhatsApp diambil dari akun Anda.</p>
                 </div>
             </x-ui.panel>
 
@@ -60,10 +61,6 @@
                     <p class="mb-4 rounded-md bg-brand-50 py-3 text-center text-sm font-medium">{{ $seat['label'] }}</p>
                     <div class="space-y-4">
                         <x-ui.input name="attendees[{{ $i }}][name]" label="Nama Lengkap" required placeholder="Masukkan nama lengkap Anda" :value="$attendees[$i]['name']" x-model="attendees[{{ $i }}].name" x-bind:readonly="same[{{ $i }}]" />
-                        <div class="grid gap-3 sm:grid-cols-[2fr_3fr]">
-                            <x-ui.select name="attendees[{{ $i }}][id_type]" label="Tipe Identitas" required placeholder="Pilih tipe identitas Anda" :options="App\Enums\IdentityType::options()" :value="$attendees[$i]['id_type']" x-model="attendees[{{ $i }}].id_type" />
-                            <x-ui.input name="attendees[{{ $i }}][id_number]" label="Nomor Identitas" required placeholder="Masukkan nomor identitas Anda" :value="$attendees[$i]['id_number']" x-model="attendees[{{ $i }}].id_number" x-bind:readonly="same[{{ $i }}]" />
-                        </div>
                         <x-ui.input name="attendees[{{ $i }}][email]" type="email" label="Email" required placeholder="Masukkan email Anda" :value="$attendees[$i]['email']" x-model="attendees[{{ $i }}].email" x-bind:readonly="same[{{ $i }}]" />
 
                         <fieldset>

@@ -52,7 +52,6 @@
                         <div><dt class="text-xs text-gray-600">Nama</dt><dd>{{ $order->buyer_name }}</dd></div>
                         <div><dt class="text-xs text-gray-600">Email</dt><dd class="break-all">{{ $order->buyer_email }}</dd></div>
                         <div><dt class="text-xs text-gray-600">No. WhatsApp</dt><dd>{{ $order->buyer_phone }}</dd></div>
-                        <div><dt class="text-xs text-gray-600">Identitas</dt><dd>{{ App\Enums\IdentityType::tryFrom((string) $order->buyer_id_type)?->label() }}</dd></div>
                     </dl>
                 </x-ui.panel>
             @endif
